@@ -16,6 +16,13 @@ class AverageTemperatureTests(unittest.TestCase):
         fan.stop = False
         self.config = fan.validate_config(json.loads(
             (ROOT/'config/quanta-fan-control.compilation.json').read_text()))
+        # Keep the whole-host averaging regression tests on that explicit mode.
+        self.config['cpu_package_control'] = False
+        control_patch = patch.object(fan, 'ControlServer')
+        control = control_patch.start()
+        self.addCleanup(control_patch.stop)
+        control.return_value.overrides = {}
+        control.return_value.poll.return_value = ([], set())
         self.temperatures = {'CPU0 Temp':40,'CPU1 Temp':40,'PCH Temp':50,
                              'Ambient_Temp':20,'BP_Temp':25,'Inlet_Temp':30,'Exhaust_Temp':35}
         self.sensors = {name:dict(value=value,unit='degrees C',status='ok')

@@ -7,8 +7,9 @@ snapshot and systemd unit are retained; the controller permits requested duties
 down to 1% and RPM floors down to 100.
 
 The controller uses local `ipmitool` commands on the physical Proxmox host.
-Its hardware check requires S210-X12RS BMC firmware **7.54**, manufacturer ID
-**7244**, product ID **12882**, and two Intel `coretemp` devices. The packaged
+Its hardware check accepts S210-X12RS BMC firmware **7.54 or 7.76**,
+manufacturer ID **7244**, product ID **12882**, and requires two Intel
+`coretemp` devices. The packaged
 configuration requires all twelve `SYS_FAN1-1` through `SYS_FAN6-2` channels.
 
 ## Install on quanta2
@@ -76,6 +77,34 @@ non-empty curve, in CPU/DIMM/PCH/ambient/backplane/inlet/exhaust order. Set
 `cpu_only` to `false` to include all curves in normal demand selection; the
 highest demand wins. Temperature and fan health checks remain active in
 CPU-only mode.
+
+### Independent CPU-package control (17 December 2026)
+
+The current controller enables `cpu_package_control` by default when
+`cpu_only: true`. Each socket has its own temperature average, optional
+predictive load controller, and normal fan bank:
+
+| Package | Normal fan selectors | Outer/emergency fan |
+| --- | --- | --- |
+| CPU0 | 2, 3 | 1 |
+| CPU1 | 5, 4 | 6 |
+
+The package average combines that package's local `coretemp` readings and its
+corresponding BMC CPU temperature. Package mode requires unique `Package id 0`
+and `Package id 1` labels and complete CPU readings. Normal demand is computed
+separately for each socket; when staging is enabled, the first two stage
+thresholds are used within each bank. Outer fans stay at configured idle duty
+during ordinary automatic operation. A near-emergency peak raises demand for
+the affected bank, and a full-speed emergency or latched health fault requests
+100% from all six fans. Manual overrides remain subject to safety protection.
+
+Set `"cpu_package_control": false` to retain the previous whole-host controller,
+including its `cpu_temperature_mode` and three-pair staging configuration.
+The whole-host averaging and staging examples in the following historical
+profile sections describe that mode. Package mode reports
+`fan_control_mode: "per_package"` and per-socket details in `cpu_packages`;
+`target_percent` is the maximum requested module duty. The existing JSON
+configuration is preserved on installation.
 
 ### Current compilation profile: 65°C with useful intermediate airflow
 
@@ -505,6 +534,30 @@ the controller, restore the saved files from the displayed backup directory,
 run `systemctl daemon-reload`, and enable/start the restored service.
 
 ## Validation
+
+### Firmware 7.76 compatibility (17 December 2026)
+
+On a replacement S210-X12RS board with firmware 7.76 and the required
+manufacturer/product IDs, supervised tests confirmed:
+
+- Global raw duty 63 accelerated all six fan assemblies.
+- Selectors 1–6 independently reduced the targeted assembly at raw duty 50
+  while other modules were kept at maximum duty.
+- Each assembly was tested individually at raw duty 1, with primary rotors
+  reporting 4100–4200 RPM and secondary rotors reporting 2800–2900 RPM.
+- The native automatic-mode restore command completed after the tests.
+- A freshly dumped SDR cache and the updated controller's read-only
+  `--check` reported all twelve fan sensors and no faults.
+
+After a motherboard replacement, refresh the SDR cache at
+`/var/lib/quanta-fan-control/sdr-cache.bin` from the local BMC before running
+`--check`; back up any previous cache and stop the custom controller while
+refreshing it. These tests establish command compatibility and initial sensor
+health, not sustained thermal performance under full load.
+
+The separate low-level register inspection utility remains restricted to
+firmware 7.54: its I2C register mapping has not been independently verified on
+7.76.
 
 ### Individual fan mapping test
 

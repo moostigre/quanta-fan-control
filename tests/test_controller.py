@@ -22,6 +22,14 @@ class ControllerTests(unittest.TestCase):
     def setUp(self):
         controller.stop = False
         self.raw = json.loads((ROOT / 'config/quanta-fan-control.base.json').read_text())
+        # These tests cover the original whole-host controller path. The default
+        # per-package path is exercised separately in test_package_control.py.
+        self.raw['cpu_package_control'] = False
+        control_patch = patch.object(controller, 'ControlServer')
+        control = control_patch.start()
+        self.addCleanup(control_patch.stop)
+        control.return_value.overrides = {}
+        control.return_value.poll.return_value = ([], set())
         self.config = controller.validate_config(self.raw)
         self.fans = set(self.config['required_fans'])
         self.temps = {'CPU0 Temp', 'CPU1 Temp', 'PCH Temp', 'Ambient_Temp',
